@@ -1,37 +1,72 @@
-use comfy_table::{Table, presets::UTF8_FULL};
+mod ipv4;
+mod vlsm;
+
+use std::io::{self, Write};
 
 use crate::{
     ipv4::Ipv4,
     vlsm::{SubnetRequirement, allocate_vlsm},
 };
+use comfy_table::{Table, presets::UTF8_FULL};
 
-mod ipv4;
-mod vlsm;
+fn prompt(message: &str) -> String {
+    print!("{}", message);
+    io::stdout().flush().unwrap();
+    let mut input = String::new();
+    io::stdin().read_line(&mut input).unwrap();
+    input.trim().to_string()
+}
 
 fn main() {
-    let base_ip_str = "192.168.0.0";
-    let base_ip = Ipv4::from_str(base_ip_str).unwrap();
-    let requirements = vec![
-        SubnetRequirement {
-            name: "VLAN 20 - IT".to_string(),
-            needed_hosts: 12,
-        },
-        SubnetRequirement {
-            name: "VLAN 10 - Ventas".to_string(),
-            needed_hosts: 50,
-        },
-        SubnetRequirement {
-            name: "VLAN 40 - Enlace P2P".to_string(),
-            needed_hosts: 2,
-        },
-        SubnetRequirement {
-            name: "VLAN 30 - Directivos".to_string(),
-            needed_hosts: 25,
-        },
-    ];
+    println!("=========================================");
+    println!("\tVLSM Calculator - Rust");
+    println!("=========================================\n");
 
-    println!("Calculando VLSM para la red base: {}\n", base_ip_str);
+    // Request the base IP
+    let base_ip = loop {
+        let input = prompt("Enter the base network IP (e.g., 192.168.0.0): ");
+        match Ipv4::from_str(&input) {
+            Ok(ip) => break ip,
+            Err(e) => eprintln!("Error: {}. Try again.\n", e),
+        }
+    };
 
+    let mut requirements = Vec::new();
+
+    println!("\n--- Subnet Entry ---");
+    println!("(Press Enter without typing anything in the name field to generate the table)\n");
+
+    // enter subnets dynamically
+    loop {
+        let name = prompt(&format!("Subnet name #{}: ", requirements.len() + 1));
+
+        if name.is_empty() {
+            if requirements.is_empty() {
+                eprintln!("You must enter at least one subnet before calculating.\n");
+                continue;
+            }
+            break;
+        }
+
+        let hosts = loop {
+            let hosts_input = prompt("Number of hosts required: ");
+
+            match hosts_input.parse::<u32>() {
+                Ok(n) if n > 0 => break n,
+                _ => eprintln!("Enter an integer greater than 0.\n"),
+            }
+        };
+
+        requirements.push(SubnetRequirement {
+            name,
+            needed_hosts: hosts,
+        });
+        println!("Subnet added.\n");
+    }
+
+    println!("\nCalculating VLSM table...\n");
+
+    // Generate and display the table
     match allocate_vlsm(base_ip, requirements) {
         Ok(allocations) => {
             let mut table = Table::new();
@@ -64,4 +99,6 @@ fn main() {
         }
         Err(e) => eprintln!("Error in VLSM calculation: {}", e),
     }
+
+    prompt("Press any key to exit...");
 }
