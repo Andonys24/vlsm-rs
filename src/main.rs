@@ -1,6 +1,8 @@
+use comfy_table::{Table, presets::UTF8_FULL};
+
 use crate::{
     ipv4::Ipv4,
-    vlsm::{Subnet, SubnetRequirement, allocate_vlsm},
+    vlsm::{SubnetRequirement, allocate_vlsm},
 };
 
 mod ipv4;
@@ -28,32 +30,38 @@ fn main() {
         },
     ];
 
-    println!("Red Base: {}", base_ip_str);
-    println!("Calculando VLSM...\n");
+    println!("Calculando VLSM para la red base: {}\n", base_ip_str);
 
     match allocate_vlsm(base_ip, requirements) {
         Ok(allocations) => {
+            let mut table = Table::new();
+
+            table
+                .load_style(UTF8_FULL)
+                .style_mut()
+                .with_rounded_corners();
+            table.set_header(vec![
+                "Name (VLAN)",
+                "Req / Disp",
+                "Network / Prefix",
+                "Mask",
+                "Useful Range",
+                "Broadcast",
+            ]);
+
             for alloc in allocations {
-                println!(
-                    "--- {} (Solicitados: {}) ---",
-                    alloc.name, alloc.needed_hosts
-                );
-                println!(
-                    "Red:\t{}/{}",
-                    alloc.subnet.network_address, alloc.subnet.prefix
-                );
-                println!("Mascara:\t{}", alloc.subnet.mask);
-                println!(
-                    "Rango:\t{} - {}",
-                    alloc.subnet.first_host, alloc.subnet.last_host
-                );
-                println!("Broadcast:\t{}", alloc.subnet.broadcast_address);
-                println!(
-                    "Disp/Reque:\t{} / {}\n",
-                    alloc.subnet.usable_hosts, alloc.needed_hosts
-                );
+                table.add_row(vec![
+                    alloc.name,
+                    format!("{} / {}", alloc.needed_hosts, alloc.subnet.usable_hosts),
+                    format!("{}/{}", alloc.subnet.network_address, alloc.subnet.prefix),
+                    alloc.subnet.mask.to_string(),
+                    format!("{} - {}", alloc.subnet.first_host, alloc.subnet.last_host),
+                    alloc.subnet.broadcast_address.to_string(),
+                ]);
             }
+
+            println!("{table}");
         }
-        Err(e) => eprint!("Error en el calculo VLSM: {}", e),
+        Err(e) => eprintln!("Error in VLSM calculation: {}", e),
     }
 }
