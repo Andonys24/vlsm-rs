@@ -1,29 +1,59 @@
-use crate::{ipv4::Ipv4, vlsm::Subnet};
+use crate::{
+    ipv4::Ipv4,
+    vlsm::{Subnet, SubnetRequirement, allocate_vlsm},
+};
 
 mod ipv4;
 mod vlsm;
 
 fn main() {
-    let ip_str = "192.168.1.100";
-    let prefix = 26;
+    let base_ip_str = "192.168.0.0";
+    let base_ip = Ipv4::from_str(base_ip_str).unwrap();
+    let requirements = vec![
+        SubnetRequirement {
+            name: "VLAN 20 - IT".to_string(),
+            needed_hosts: 12,
+        },
+        SubnetRequirement {
+            name: "VLAN 10 - Ventas".to_string(),
+            needed_hosts: 50,
+        },
+        SubnetRequirement {
+            name: "VLAN 40 - Enlace P2P".to_string(),
+            needed_hosts: 2,
+        },
+        SubnetRequirement {
+            name: "VLAN 30 - Directivos".to_string(),
+            needed_hosts: 25,
+        },
+    ];
 
-    match Ipv4::from_str(ip_str) {
-        Ok(ip) => {
-            println!("IP Base: {}/{}", ip_str, prefix);
+    println!("Red Base: {}", base_ip_str);
+    println!("Calculando VLSM...\n");
 
-            match Subnet::new(ip, prefix) {
-                Ok(subnet) => {
-                    println!("--- Resultados Bitwise ---");
-                    println!("Mascara de red: {}/{}", subnet.mask, subnet.prefix);
-                    println!("Direccion de red: {}", subnet.network_address);
-                    println!("Primera IP util: {}", subnet.first_host);
-                    println!("Ultima IP util: {}", subnet.last_host);
-                    println!("Direccion de Broadcast: {}", subnet.broadcast_address);
-                    println!("Host utiles: {}", subnet.usable_hosts);
-                }
-                Err(e) => eprintln!("Error al calcular subred: {}", e),
+    match allocate_vlsm(base_ip, requirements) {
+        Ok(allocations) => {
+            for alloc in allocations {
+                println!(
+                    "--- {} (Solicitados: {}) ---",
+                    alloc.name, alloc.needed_hosts
+                );
+                println!(
+                    "Red:\t{}/{}",
+                    alloc.subnet.network_address, alloc.subnet.prefix
+                );
+                println!("Mascara:\t{}", alloc.subnet.mask);
+                println!(
+                    "Rango:\t{} - {}",
+                    alloc.subnet.first_host, alloc.subnet.last_host
+                );
+                println!("Broadcast:\t{}", alloc.subnet.broadcast_address);
+                println!(
+                    "Disp/Reque:\t{} / {}\n",
+                    alloc.subnet.usable_hosts, alloc.needed_hosts
+                );
             }
         }
-        Err(e) => eprintln!("Error: {}", e),
+        Err(e) => eprint!("Error en el calculo VLSM: {}", e),
     }
 }

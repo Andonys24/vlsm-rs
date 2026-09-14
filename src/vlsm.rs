@@ -11,6 +11,19 @@ pub struct Subnet {
     pub usable_hosts: u32,
 }
 
+#[derive(Debug, Clone)]
+pub struct SubnetRequirement {
+    pub name: String,
+    pub needed_hosts: u32,
+}
+
+#[derive(Debug)]
+pub struct AllocatedSubnet {
+    pub name: String,
+    pub needed_hosts: u32,
+    pub subnet: Subnet,
+}
+
 impl Subnet {
     pub fn new(ip: Ipv4, prefix: u8) -> Result<Self, &'static str> {
         if prefix > 32 {
@@ -50,4 +63,39 @@ impl Subnet {
             usable_hosts,
         })
     }
+}
+
+fn get_prefix(needed_hosts: u32) -> u8 {
+    let total_ips = needed_hosts + 2;
+    let power_of_two = total_ips.next_power_of_two();
+    let host_bits = power_of_two.trailing_zeros();
+
+    32 - (host_bits as u8)
+}
+
+// VLSM main engine
+pub fn allocate_vlsm(
+    mut current_ip: Ipv4,
+    mut requirement: Vec<SubnetRequirement>,
+) -> Result<Vec<AllocatedSubnet>, &'static str> {
+    // Sort from highest to lowest based on the required hosts.
+    requirement.sort_by_key(|a| std::cmp::Reverse(a.needed_hosts));
+
+    let mut allocations = Vec::new();
+
+    for req in requirement {
+        let prefix = get_prefix(req.needed_hosts);
+        // Calculate the current subnet
+        let subnet = Subnet::new(current_ip, prefix)?;
+        // Prepare the base IP for the next cycle.
+        current_ip = Ipv4::new(subnet.broadcast_address.address + 1);
+
+        allocations.push(AllocatedSubnet {
+            name: req.name,
+            needed_hosts: req.needed_hosts,
+            subnet,
+        });
+    }
+
+    Ok(allocations)
 }
