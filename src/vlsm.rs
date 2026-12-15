@@ -66,11 +66,19 @@ impl Subnet {
 }
 
 fn get_prefix(needed_hosts: u32) -> u8 {
-    let total_ips = needed_hosts + 2;
-    let power_of_two = total_ips.next_power_of_two();
-    let host_bits = power_of_two.trailing_zeros();
+    let total_ips = needed_hosts.saturating_add(2);
+    let power_of_two = if total_ips > (1u32 << 31) {
+        0
+    } else {
+        total_ips.next_power_of_two()
+    };
+    let host_bits = if power_of_two == 0 {
+        32
+    } else {
+        power_of_two.trailing_zeros().min(32) as u8
+    };
 
-    32 - (host_bits as u8)
+    32u8.saturating_sub(host_bits)
 }
 
 // VLSM main engine
@@ -88,7 +96,10 @@ pub fn allocate_vlsm(
         // Calculate the current subnet
         let subnet = Subnet::new(current_ip, prefix)?;
         // Prepare the base IP for the next cycle.
-        current_ip = Ipv4::new(subnet.broadcast_address.address + 1);
+        let Some(next_addr) = subnet.broadcast_address.address.checked_add(1) else {
+            return Err("IPv4 address space exhausted.");
+        };
+        current_ip = Ipv4::new(next_addr);
 
         allocations.push(AllocatedSubnet {
             name: req.name,
